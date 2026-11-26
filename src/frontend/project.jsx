@@ -82,9 +82,14 @@ function Sample() {
   return (
     <Stack space="space.100">
       <Heading size="small">Sample requests</Heading>
-      <Text>Creates a few requests in this project, each timed a quarter of an hour into a real incident from the last two weeks on a followed vendor's status page, plus one unrelated request for contrast.</Text>
+      <Text>Practice ranking and linking in this project. When a recent vendor incident is cached, the sample uses it. Otherwise it creates two fictional requests and a practice incident report.</Text>
       <Inline><Button isDisabled={state?.busy || state?.ok} onClick={load}>{state?.busy ? 'Creating requests…' : 'Load sample requests'}</Button></Inline>
-      {state?.ok && <SectionMessage appearance="success"><Text>{`Created ${state.keys.join(', ')}, based on: ${state.based.join('; ')}.`}</Text></SectionMessage>}
+      {state?.ok && <SectionMessage appearance="success">
+        <Text>{state.fictional ? 'Fictional requests and a practice report were created.' : `Requests based on ${state.based.join('; ')} were created.`}</Text>
+        <Inline space="space.100" shouldWrap>
+          {state.keys.map((key) => <Link key={key} href={`/browse/${key}`}>{key}</Link>)}
+        </Inline>
+      </SectionMessage>}
       {state && state.ok === false && <SectionMessage appearance="error"><Text>{state.error}</Text></SectionMessage>}
     </Stack>
   );
@@ -104,24 +109,26 @@ function App() {
     }
     return undefined;
   }, [data]);
-  if (error) return <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
-  if (!data) return <Spinner label="Reading vendor status pages" />;
-  const s = data.lastSync;
+  const s = data?.lastSync;
   return (
     <Stack space="space.250">
-      <Text>Status of the vendors this site follows, read from their public status pages. Open a request to see the vendor incidents that were open around the time it came in.</Text>
-      <Board states={data.states} timeZone={data.timeZone} />
-      {data.oldest && <Text size="small">{`Read ${when(data.oldest, data.timeZone)} or later${data.refreshing ? '; refreshing now' : ''}. Pages are read again when older than five minutes and every hour.`}</Text>}
-      <Stack space="space.100">
-        <Heading size="small">Teamwork Graph</Heading>
-        {data.connected ? (
-          <Text>{s ? `Connected. Last update ${when(s.at, data.timeZone)}; ${s.accepted} vendor incidents were sent to the Teamwork Graph, where Rovo Search and Chat can find them.` : 'Connected; vendor incidents are sent as soon as the status pages are read.'}</Text>
-        ) : (
-          <Text>Not connected. A site admin can connect "Upstream vendor status" in Atlassian Administration: Apps, your site, Connected apps, Upstream, Connections. Each vendor incident then becomes a document that Rovo Search and Chat can find.</Text>
-        )}
-      </Stack>
+      {error && <SectionMessage appearance="error" title="Vendor status unavailable"><Text>{error}</Text></SectionMessage>}
+      {!error && !data && <Spinner label="Reading vendor status pages" />}
+      {data && <>
+        <Text>Status of the vendors this site follows, read from their public status pages. Open a request to see the vendor incidents that were open around the time it came in.</Text>
+        <Board states={data.states} timeZone={data.timeZone} />
+        {data.oldest && <Text size="small">{`Read ${when(data.oldest, data.timeZone)} or later${data.refreshing ? '; refreshing now' : ''}. Pages are read again when older than five minutes and every hour.`}</Text>}
+        <Stack space="space.100">
+          <Heading size="small">Teamwork Graph</Heading>
+          {data.connected ? (
+            <Text>{s ? `Connected. Last update ${when(s.at, data.timeZone)}; ${s.accepted} vendor incidents were sent to the Teamwork Graph, where Rovo Search and Chat can find them.` : 'Connected; vendor incidents are sent as soon as the status pages are read.'}</Text>
+          ) : (
+            <Text>Not connected. A site admin can connect "Upstream vendor status" in Atlassian Administration: Apps, your site, Connected apps, Upstream, Connections. Each vendor incident then becomes a document that Rovo Search and Chat can find.</Text>
+          )}
+        </Stack>
+      </>}
       <Sample />
-      {data.admin ? <Settings data={data} onSaved={() => { setData(null); setVersion((v) => v + 1); }} /> : <Text size="small">{`Followed vendors: ${data.states.map((x) => x.name).join(', ')}. Jira administrators can change them here.`}</Text>}
+      {data && (data.admin ? <Settings data={data} onSaved={() => { setData(null); setVersion((v) => v + 1); }} /> : <Text size="small">{`Followed vendors: ${data.states.map((x) => x.name).join(', ')}. Jira administrators can change them here.`}</Text>)}
     </Stack>
   );
 }

@@ -81,7 +81,7 @@ function App() {
     return undefined;
   }, [data]);
   if (error) return <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>;
-  if (!data) return <Spinner label="Reading vendor status pages" />;
+  if (!data) return <Spinner label="Loading incident candidates" />;
   const reload = () => setVersion((v) => v + 1);
   const link = async (i) => {
     setBusy(`upstream:${i.id}`);
@@ -95,6 +95,7 @@ function App() {
   const shown = showUnlikely ? incidents : relevant;
   return (
     <Stack space="space.200">
+      {req.example && <SectionMessage appearance="information" title="Fictional sample"><Text>This request uses a practice incident, not live vendor status. Link to request adds a link to the practice report in Jira.</Text></SectionMessage>}
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Text><Strong>{`Reported ${when(req.at, timeZone)}`}</Strong></Text>
         <Text>{req.atSource === 'set' ? '(time set on the request)' : '(when it was created)'}</Text>
@@ -102,12 +103,12 @@ function App() {
       </Inline>
       {editing && <TimeEditor at={req.at} timeZone={timeZone} onSaved={() => { setEditing(false); reload(); }} onCancel={() => setEditing(false)} />}
       <Inline space="space.100" alignBlock="center">
-        <Text>Vendor incidents open in the</Text>
+        <Text>{req.example ? 'Practice incidents in the' : 'Vendor incidents open in the'}</Text>
         <Select options={WINDOWS} value={win} onChange={(o) => { setData(null); setWin(o); }} />
         <Text>{`before it: ${incidents.length}, ${relevant.length} likely or possibly related.`}</Text>
       </Inline>
       {incidents.length === 0 ? (
-        <EmptyState header="No vendor incident around this time" description={`None of the followed vendors (${data.vendors.join(', ')}) reported an incident or maintenance in that window.`} />
+        <EmptyState header="No incident around this time" description={req.example ? 'The practice incident is outside this window.' : `None of the followed vendors (${data.vendors.join(', ')}) reported an incident or maintenance in that window.`} />
       ) : (
         <Stack space="space.100">
           {shown.length > 0 ? <Incidents rows={shown} linked={data.linked} busy={busy} onLink={link} timeZone={timeZone} /> : <Text>No incident names a vendor or a component this request mentions.</Text>}
@@ -117,7 +118,7 @@ function App() {
       {data.missing.length > 0 && <Text size="small">{`Reading the status pages of ${data.missing.join(', ')} for the first time…`}</Text>}
       {data.errors.length > 0 && <Text size="small">{`Could not read the status page of ${data.errors.map((e) => e.vendor).join(', ')} just now; showing the last data read.`}</Text>}
       {data.oldest && <Text size="small">{`Vendor data as of ${when(data.oldest, timeZone)}${data.refreshing ? ', refreshing' : ''}.`}</Text>}
-      <Text size="small">{`Live from the public status pages of ${data.vendors.join(', ')}. Jira administrators choose the vendors on the Vendor status page of any project. An incident is likely related when it was open at the time and the request names the vendor or shares words with the incident.`}</Text>
+      {!req.example && <Text size="small">{`Live from the public status pages of ${data.vendors.join(', ')}. Jira administrators choose the vendors on the Vendor status page of any project. An incident is likely related when it was open at the time and the request names the vendor or shares words with the incident.`}</Text>}
     </Stack>
   );
 }

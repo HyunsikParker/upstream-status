@@ -22,8 +22,9 @@ Built on Atlassian Forge for Codegeist 2026.
   `link-vendor-incident` (Rovo asks for confirmation before it adds a link), which the app also exposes as tools on the
   Atlassian MCP server. [`skills/upstream/SKILL.md`](skills/upstream/SKILL.md) tells a third-party agent how to use
   them.
-- **Load sample requests** creates a few requests timed a quarter of an hour into real incidents from the last two
-  weeks on the followed vendors' status pages, plus one unrelated request for contrast.
+- **Load sample requests** uses eligible cached incidents from the last two weeks. When none are available, it creates
+  two clearly labelled fictional requests and a practice incident report in Jira. Each practice request compares against
+  that report alone. The sample never sends fictional incidents to the vendor cache or the Teamwork Graph connector.
 
 ## Screenshots
 
@@ -89,7 +90,7 @@ forge install --site <your-site>.atlassian.net -p Jira -e development
 ## Credits
 
 Built with help from an AI coding assistant (Anthropic Claude). Status data comes from the vendors' public status
-pages; vendor names belong to their owners. Sample requests are fictional; the incidents they refer to are real.
+pages; vendor names belong to their owners. The sample labels its fictional fallback; other sample requests use real incidents.
 
 ## Licence
 

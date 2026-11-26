@@ -2,7 +2,7 @@ import Resolver from '@forge/resolver';
 import { followed, allVendors, customVendor, DEFAULT_VENDORS, VENDORS } from './core/vendors.js';
 import { rankIncidents } from './core/match.js';
 import { isOpen, latestUpdate } from './core/statuspage.js';
-import { buildSample, pickIncidents, seedSample, SAMPLE_LABEL } from './core/sample.js';
+import { buildFictionalSample, buildSample, exampleIncident, pickIncidents, seedSample, EXAMPLE_VENDOR, SAMPLE_LABEL } from './core/sample.js';
 import { adfText } from './core/text.js';
 import { isoSeconds, toMs } from './core/time.js';
 import { fetchVendor } from './statuspage-api.js';
@@ -10,7 +10,7 @@ import { readMeta, readVendors, requestRefresh, storeVendor, storeVendorError } 
 import { slimVendor } from './core/slim.js';
 import { getConnections, getLastSync, getSettings, saveSettings, setConnection } from './settings.js';
 import { daysOf, pushToGraph, recordSync } from './sync.js';
-import { getIssue, isSiteAdmin, linkIncident, myTimeZone, remoteLinks, request, setProperty, PROPERTY } from './jira.js';
+import { getIssue, isSiteAdmin, linkIncident, myTimeZone, remoteLinks, request, setProperty, siteUrl, PROPERTY } from './jira.js';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const WINDOWS = [24, 72];
@@ -20,7 +20,8 @@ async function requestOf(key) {
   const issue = await getIssue(key);
   const f = issue.fields || {};
   const prop = issue.properties?.[PROPERTY] || {};
-  return { key, summary: f.summary || '', text: `${f.summary || ''}\n${adfText(f.description)}`.slice(0, 4000), at: prop.at || f.created, atSource: prop.at ? 'set' : 'created' };
+  const example = KEY.test(prop.example?.issueKey) && toMs(prop.example.startedAt) !== null ? prop.example : null;
+  return { key, summary: f.summary || '', text: `${f.summary || ''}\n${adfText(f.description)}`.slice(0, 4000), at: prop.at || f.created, atSource: prop.at ? 'set' : 'created', example };
 }
 
 const view = (i) => ({
@@ -50,8 +51,11 @@ async function cached(vendors, reason) {
 
 async function around(key, hours) {
   const req = await requestOf(key);
-  const vendors = followed(await getSettings());
-  const c = await cached(vendors, 'panel');
+  // The fictional incident is reconstructed only for its sample requests. The cache and Graph sync never receive it.
+  const vendors = req.example ? [EXAMPLE_VENDOR] : followed(await getSettings());
+  const c = req.example
+    ? { incidents: [exampleIncident(req.example.startedAt, `${await siteUrl()}/browse/${req.example.issueKey}`)], errors: [], oldest: null, refreshing: false, missing: [] }
+    : await cached(vendors, 'panel');
   const ranked = rankIncidents(req, c.incidents, vendors, { beforeHours: hours, afterHours: 2 });
   return { req, vendors, ranked, ...c };
 }
@@ -70,7 +74,7 @@ resolver.define('link', async ({ payload, context }) => {
   const key = context.extension.issue.key;
   const { ranked } = await around(key, 72);
   const inc = ranked.find((i) => i.vendor === payload.vendor && i.id === payload.id);
-  if (!inc) return { ok: false, error: 'That incident is no longer on the vendor status page.' };
+  if (!inc) return { ok: false, error: 'That incident is no longer among the candidates for this request.' };
   await linkIncident(key, inc);
   return { ok: true };
 });
@@ -78,7 +82,9 @@ resolver.define('link', async ({ payload, context }) => {
 resolver.define('setTime', async ({ payload, context }) => {
   const ms = toMs(payload.at);
   if (ms === null || ms > Date.now() + 60000) return { ok: false, error: 'Pick a date and time that is not in the future.' };
-  await setProperty(context.extension.issue.key, { at: isoSeconds(ms) });
+  const key = context.extension.issue.key;
+  const issue = await getIssue(key);
+  await setProperty(key, { ...issue.properties?.[PROPERTY], at: isoSeconds(ms) });
   return { ok: true };
 });
 
@@ -107,13 +113,17 @@ resolver.define('saveSettings', async ({ payload }) => {
 
 resolver.define('loadSample', async ({ context }) => {
   const projectKey = context.extension.project.key;
-  const vendors = followed(await getSettings());
-  const { incidents, missing } = await cached(vendors, 'sample');
-  const items = buildSample(pickIncidents(incidents));
-  if (items.length === 0) return { ok: false, error: missing.length ? 'Vendor status pages are still being read for the first time. Try again in a minute.' : 'None of the followed vendors reported an incident in the last two weeks, so there is nothing real to build a sample on.' };
+  let items = [];
   try {
-    const keys = await seedSample(request, projectKey, items, PROPERTY);
-    return { ok: true, keys, label: SAMPLE_LABEL, based: items.filter((i) => i.incident).map((i) => i.incident) };
+    const { byKey } = await readVendors(followed(await getSettings()));
+    items = buildSample(pickIncidents(Object.values(byKey).flatMap((entry) => entry?.incidents || [])));
+  } catch {
+    console.log('Sample cache unavailable; using fictional data.');
+  }
+  const fictional = items.length ? null : buildFictionalSample();
+  try {
+    const keys = await seedSample(request, projectKey, fictional?.items || items, PROPERTY, fictional);
+    return { ok: true, keys, label: SAMPLE_LABEL, fictional: !!fictional, based: items.filter((i) => i.incident).map((i) => i.incident) };
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -184,6 +194,7 @@ export async function vendorIncidentsAround(payload) {
   const list = vendor ? ranked.filter((i) => i.vendorName.toLowerCase().includes(vendor) || i.vendor === vendor) : ranked;
   return {
     request: req.key, summary: req.summary, at: req.at, atSource: req.atSource === 'set' ? 'time set on the request' : 'creation time',
+    fictionalSample: !!req.example,
     incidents: list.slice(0, 8).map(({ vendor: v, vendorName, id, name, url, status, impact, open, band, why, startedAt, resolvedAt }) => ({ vendor: v, vendorName, id, name, url, status, impact, openAtRequestTime: open, band, why, startedAt, resolvedAt })),
     statusPagesNotRead: errors.map((e) => e.vendor),
     vendorDataAsOf: oldest,
@@ -211,5 +222,5 @@ export async function linkVendorIncident(payload) {
   const inc = ranked.find((i) => i.id === id && (!vendor || i.vendor === vendor || i.vendorName.toLowerCase().includes(vendor)));
   if (!inc) return { error: 'That incident is not among the vendor incidents around this request. List them first.' };
   await linkIncident(key, inc);
-  return { linked: `${key} now links to ${inc.vendorName}: ${inc.name}`, url: inc.url };
+  return { linked: `${key} now links to ${inc.vendorName}: ${inc.name}`, url: inc.url, fictionalSample: !!inc.fictional };
 }

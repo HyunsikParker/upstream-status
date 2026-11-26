@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const store = new Map();
+let failSettingsRead = false;
 const log = { reads: [], writes: [] };
 const bytes = (v) => (v === undefined ? 1024 : Buffer.byteLength(JSON.stringify(v)));
 const kvs = {
   async get(key) {
+    if (failSettingsRead && key === 'settings') throw new Error('sample settings unavailable');
     const v = store.has(key) ? JSON.parse(store.get(key)) : undefined;
     log.reads.push([key, bytes(v)]);
     return v;
@@ -39,6 +41,7 @@ const kvs = {
 const pushed = [];
 const graphCalls = [];
 let failFetch = false;
+let jiraRequest = () => { throw new Error('Unexpected Jira call in storage test'); };
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 const pages = { summary: fixture('github_summary.json'), incidents: fixture('github_incidents.json') };
 const fakeFetch = async (url) => {
@@ -53,8 +56,17 @@ mock.module('@forge/events', { namedExports: { Queue: class { async push(events)
 mock.module('@forge/teamwork-graph', {
   namedExports: { graph: { async setObjects({ objects, connectionId }) { graphCalls.push({ connectionId, n: objects.length }); return { success: true, results: { accepted: objects.map((o) => ({ key: o.id })), rejected: [] } }; } } },
 });
-mock.module('@forge/api', { defaultExport: { fetch: (url) => fakeFetch(url) }, namedExports: { route: String.raw, assumeTrustedRoute: (s) => s } });
-mock.module('@forge/resolver', { defaultExport: class { define() {} getDefinitions() { return {}; } } });
+mock.module('@forge/api', {
+  defaultExport: { fetch: (url) => fakeFetch(url), asUser: () => ({ requestJira: (...args) => jiraRequest(...args) }) },
+  namedExports: { route: String.raw, assumeTrustedRoute: (s) => s },
+});
+mock.module('@forge/resolver', {
+  defaultExport: class {
+    definitions = {};
+    define(name, handler) { this.definitions[name] = handler; }
+    getDefinitions() { return this.definitions; }
+  },
+});
 
 const app = await import('../src/index.js');
 const cache = await import('../src/cache.js');
@@ -64,7 +76,7 @@ const { normalizeIncident, vendorState } = await import('../src/core/statuspage.
 const { slimVendor } = await import('../src/core/slim.js');
 const github = VENDORS.find((v) => v.key === 'github');
 
-const reset = () => { store.clear(); log.reads.length = 0; log.writes.length = 0; pushed.length = 0; graphCalls.length = 0; failFetch = false; };
+const reset = () => { store.clear(); log.reads.length = 0; log.writes.length = 0; pushed.length = 0; graphCalls.length = 0; failFetch = false; failSettingsRead = false; };
 const clearLog = () => { log.reads.length = 0; log.writes.length = 0; };
 const expected = () => slimVendor({ state: vendorState(github, pages.summary), incidents: (pages.incidents.incidents || []).map((i) => normalizeIncident(github, i)) });
 const refresh = (extra = {}) => app.refreshVendor({ body: { key: 'github', custom: null, reason: 'test', connections: [], ...extra } });
@@ -197,4 +209,115 @@ test('graph totals: one small key per vendor, summed together with the old singl
   assert.deepEqual(Object.keys(last.vendors).sort(), ['github', 'initial', 'zoom']);
   reset();
   assert.equal(await settings.getLastSync(), null);
+});
+
+const resolverContext = (key) => ({ payload: {}, context: { extension: { project: { key: 'TEST' }, issue: { key } } } });
+
+function mockSampleProject(t) {
+  const issues = new Map();
+  const links = new Map();
+  const original = jiraRequest;
+  t.after(() => { jiraRequest = original; });
+  jiraRequest = async (path, options) => {
+    const method = options.method || 'GET';
+    const body = options.body ? JSON.parse(options.body) : null;
+    const ok = (data) => ({ ok: true, status: 200, text: async () => JSON.stringify(data) });
+    if (path.endsWith('/issuetypes')) return ok({ issueTypes: [{ id: '1', name: 'Task', hierarchyLevel: 0 }] });
+    if (path.endsWith('/serverInfo')) return ok({ baseUrl: 'https://example.test' });
+    if (path.endsWith('/myself')) return ok({ timeZone: 'UTC' });
+    if (path === '/rest/api/3/issue' && method === 'POST') {
+      const key = `TEST-${issues.size + 1}`;
+      const properties = Object.fromEntries(body.properties.map(({ key, value }) => [key, value]));
+      issues.set(key, { properties, fields: { ...body.fields, created: new Date().toISOString() } });
+      return ok({ key });
+    }
+    const key = /^\/rest\/api\/3\/issue\/(TEST-\d+)/.exec(path)?.[1];
+    if (key && path.endsWith('/remotelink')) {
+      if (method === 'POST') links.set(key, [body]);
+      return ok(links.get(key) || []);
+    }
+    if (key && path.endsWith('/properties/upstream') && method === 'PUT') {
+      issues.get(key).properties.upstream = body;
+      return ok({});
+    }
+    if (key && method === 'GET') return ok(issues.get(key));
+    throw new Error('Unexpected Jira endpoint in sample test');
+  };
+  return { issues, links };
+}
+
+test('first-load practice requests can rank and link without writing fake vendor data or sending it to Graph', async (t) => {
+  reset();
+  const { issues, links } = mockSampleProject(t);
+  store.set('settings', JSON.stringify({ keys: ['github'] }));
+  store.set('connections', JSON.stringify([{ id: 'mock-connection', days: 14 }]));
+
+  const load = await app.handler.loadSample(resolverContext());
+  assert.equal(load.ok, true);
+  assert.equal(load.fictional, true);
+  assert.deepEqual(load.keys, ['TEST-2', 'TEST-3']);
+  assert.deepEqual(load.based, []);
+  assert.deepEqual(log.writes, []);
+
+  const [related, unrelated] = load.keys;
+  const first = await app.handler.getPanel(resolverContext(related));
+  const second = await app.handler.getPanel(resolverContext(unrelated));
+  assert.match(issues.get('TEST-1').fields.summary, /^\[Fictional sample\]/);
+  assert.equal(first.refreshing, false);
+  assert.deepEqual(first.incidents.map((i) => i.band), ['likely']);
+  assert.deepEqual(second.incidents.map((i) => i.band), ['unlikely']);
+  const { vendor, id, url } = first.incidents[0];
+  assert.equal(url, 'https://example.test/browse/TEST-1');
+  assert.equal((await app.handler.link({ ...resolverContext(related), payload: { vendor, id } })).ok, true);
+  assert.equal(links.get(related)[0].relationship, 'Fictional vendor incident');
+  assert.equal(links.get(related)[0].object.url, url);
+  assert.equal((await app.vendorIncidentsAround({ issueKey: related })).fictionalSample, true);
+
+  const old = structuredClone(issues.get(related).properties.upstream);
+  const at = new Date(Date.parse(old.at) + 60000).toISOString();
+  assert.equal((await app.handler.setTime({ ...resolverContext(related), payload: { at } })).ok, true);
+  assert.deepEqual(issues.get(related).properties.upstream.example, old.example);
+  assert.equal((await app.handler.getPanel(resolverContext(related))).incidents[0].startedAt, old.example.startedAt);
+  assert.deepEqual(log.writes, []);
+  assert.deepEqual(pushed, []);
+  assert.deepEqual(graphCalls, []);
+
+  await app.onConnectionChange({ connectionId: 'mock-connection', action: 'CREATED', configProperties: { days: 14 } });
+  assert.deepEqual(graphCalls, []);
+  assert.equal([...store.keys()].some((key) => key.startsWith('vendor:')), false);
+  assert.equal((await app.vendorStatusNow()).vendors.some((v) => v.name === 'Example File Service'), false);
+});
+
+test('an empty warm cache or a failed cache read still loads practice requests', async (t) => {
+  for (const cacheDown of [false, true]) {
+    await t.test(cacheDown ? 'cache cannot be read' : 'fetched without eligible incidents', async (mode) => {
+      reset();
+      mockSampleProject(mode);
+      store.set('settings', JSON.stringify({ keys: ['github'] }));
+      await cache.storeVendor('github', { incidents: [] });
+      failSettingsRead = cacheDown;
+      const load = await app.handler.loadSample(resolverContext());
+      assert.equal(load.ok, true);
+      assert.equal(load.fictional, true);
+      assert.equal(load.keys.length, 2);
+    });
+  }
+});
+
+test('the sample prefers an eligible cached incident and leaves the regular ranking path unchanged', async (t) => {
+  reset();
+  const { issues } = mockSampleProject(t);
+  store.set('settings', JSON.stringify({ keys: ['github'] }));
+  const startedAt = new Date(Date.now() - 30 * 60000).toISOString();
+  const data = expected();
+  const live = { ...data.incidents[0], startedAt, resolvedAt: null, maintenance: false, impact: 'major' };
+  await cache.storeVendor('github', { ...data, incidents: [live] });
+  const load = await app.handler.loadSample(resolverContext());
+  assert.equal(load.ok, true);
+  assert.equal(load.fictional, false);
+  assert.deepEqual(load.keys, ['TEST-1', 'TEST-2']);
+  assert.equal(Object.hasOwn(issues.get('TEST-1').properties.upstream, 'example'), false);
+  const panel = await app.handler.getPanel(resolverContext(load.keys[0]));
+  assert.equal(panel.request.example, null);
+  assert.deepEqual(panel.incidents.map((i) => i.id), [live.id]);
 });

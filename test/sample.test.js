@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickIncidents, buildSample, seedSample } from '../src/core/sample.js';
+import { buildFictionalSample, buildSample, exampleIncident, pickIncidents, seedSample, EXAMPLE_VENDOR } from '../src/core/sample.js';
+import { rankIncidents } from '../src/core/match.js';
 
 const inc = (vendor, vendorName, id, startedAt, impact = 'major', components = []) => ({ vendor, vendorName, id, name: `Incident with ${components[0] || 'API'}`, startedAt, impact, components, maintenance: false });
 const NOW = '2026-10-28T15:00:00.000Z';
@@ -41,5 +42,17 @@ test('seeding creates service requests when the project has them, with the time 
   const keys = await seedSample(request, 'ITS', buildSample(pickIncidents(list, NOW)));
   assert.deepEqual(keys, ['ITS-1', 'ITS-2', 'ITS-3']);
   assert.equal(calls.find(([m]) => m === 'POST')[2].fields.issuetype.id, '9');
-  assert.deepEqual(calls.filter(([m]) => m === 'PUT')[0][2], { at: '2026-10-28T14:27:53Z' });
+  assert.deepEqual(calls.find(([m]) => m === 'POST')[2].properties, [{ key: 'upstream', value: { at: '2026-10-28T14:27:53Z' } }]);
+  assert.equal(calls.some(([m]) => m === 'PUT'), false);
+});
+
+test('the fictional requests give distinct ranks using only the practice incident', () => {
+  const sample = buildFictionalSample(Date.parse(NOW));
+  const incident = exampleIncident(sample.startedAt, 'https://example.test/browse/ITS-1');
+  const rank = (item) => rankIncidents({ at: item.at, text: `${item.summary} ${item.description}` }, [incident], [EXAMPLE_VENDOR]);
+  assert.equal(sample.startedAt, '2026-10-28T14:00:00Z');
+  assert.equal(incident.fictional, true);
+  assert.match(sample.source.description, /not a vendor status report/);
+  assert.deepEqual(sample.items.map((item) => rank(item)[0].band), ['likely', 'unlikely']);
+  assert.ok(sample.items.every((item) => item.at === '2026-10-28T14:15:00Z'));
 });

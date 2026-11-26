@@ -31,7 +31,7 @@ export function linkIncident(key, inc) {
     method: 'POST',
     body: JSON.stringify({
       globalId: `upstream:${inc.pageId}:${inc.id}`,
-      relationship: 'Vendor incident',
+      relationship: inc.fictional ? 'Fictional vendor incident' : 'Vendor incident',
       object: {
         url: inc.url,
         title: `${inc.vendorName}: ${inc.name}`,

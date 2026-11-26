@@ -1,8 +1,8 @@
-// Sample requests built on real, recent incidents from the followed vendors' status pages: each sample is dated a
-// quarter of an hour into one incident, plus one unrelated request from the same moment for contrast.
-import { isoSeconds, toMs } from './time.js';
+// Sample requests use recent vendor incidents when available, or a fictional incident scoped to the sample issues.
+import { addMinutes, isoSeconds, toMs } from './time.js';
 
 export const SAMPLE_LABEL = 'upstream-sample';
+export const EXAMPLE_VENDOR = { key: 'upstream-example', name: 'Example File Service', words: ['example'] };
 const DAYS = 14;
 
 export function pickIncidents(incidents, now = new Date().toISOString(), limit = 3) {
@@ -38,20 +38,70 @@ export function buildSample(picked) {
   return items;
 }
 
+export function exampleIncident(startedAt, url) {
+  const resolvedAt = addMinutes(startedAt, 45);
+  return {
+    vendor: EXAMPLE_VENDOR.key,
+    vendorName: EXAMPLE_VENDOR.name,
+    pageId: EXAMPLE_VENDOR.key,
+    id: 'file-sync-outage',
+    name: 'File sync outage',
+    status: 'resolved',
+    impact: 'major',
+    maintenance: false,
+    startedAt,
+    resolvedAt,
+    components: ['File sync'],
+    updates: [{ at: resolvedAt, status: 'resolved', body: 'Fictional update: file sync recovered 45 minutes after it stopped.' }],
+    url,
+    fictional: true,
+  };
+}
+
+export function buildFictionalSample(now = Date.now()) {
+  const startedAt = isoSeconds(now - 60 * 60000);
+  const at = addMinutes(startedAt, 15);
+  const { resolvedAt } = exampleIncident(startedAt);
+  return {
+    startedAt,
+    source: {
+      summary: '[Fictional sample] Example File Service incident report',
+      description: `This is practice data, not a vendor status report. File sync stopped at ${startedAt} and recovered at ${resolvedAt}.`,
+    },
+    items: [
+      {
+        summary: '[Fictional sample] Example File Service sync failures',
+        description: 'Several people cannot sync their files. This request is part of a fictional Upstream sample.',
+        at,
+      },
+      {
+        summary: '[Fictional sample] New starter needs a laptop',
+        description: 'A new starter needs a laptop and accounts. This request is part of a fictional Upstream sample.',
+        at,
+      },
+    ],
+  };
+}
+
 const doc = (t) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
 
 // `request(method, path, body)` resolves to parsed JSON or null.
-export async function seedSample(request, projectKey, items, property = 'upstream') {
+export async function seedSample(request, projectKey, items, property = 'upstream', fictional = null) {
   const meta = await request('GET', `/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
   const types = (meta?.issueTypes || meta?.values || []).filter((t) => !t.subtask);
   const pick = (re) => types.find((t) => re.test(t.untranslatedName || t.name));
   const type = pick(/service request/i) || pick(/^task$/i) || types.find((t) => t.hierarchyLevel === 0) || types[0];
   if (!type) throw new Error(`No work type in ${projectKey} can be created.`);
+  const create = async (item, value) => {
+    const fields = { project: { key: projectKey }, issuetype: { id: type.id }, summary: item.summary, description: doc(item.description), labels: [SAMPLE_LABEL] };
+    const properties = value ? [{ key: property, value }] : [];
+    const { key } = await request('POST', '/rest/api/3/issue', { fields, properties });
+    return key;
+  };
+  const example = fictional ? { startedAt: fictional.startedAt, issueKey: await create(fictional.source) } : null;
   const keys = [];
   for (const it of items) {
-    const res = await request('POST', '/rest/api/3/issue', { fields: { project: { key: projectKey }, issuetype: { id: type.id }, summary: it.summary, description: doc(it.description), labels: [SAMPLE_LABEL] } });
-    await request('PUT', `/rest/api/3/issue/${res.key}/properties/${property}`, { at: it.at });
-    keys.push(res.key);
+    keys.push(await create(it, example ? { at: it.at, example } : { at: it.at }));
   }
   return keys;
 }
