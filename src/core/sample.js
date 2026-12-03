@@ -1,4 +1,5 @@
 // Sample requests use recent vendor incidents when available, or a fictional incident scoped to the sample issues.
+// Only summary, description and `at` of an item reach Jira; `shows` is for the Vendor status page.
 import { addMinutes, isoSeconds, toMs } from './time.js';
 
 export const SAMPLE_LABEL = 'upstream-sample';
@@ -58,9 +59,16 @@ export function exampleIncident(startedAt, url) {
   };
 }
 
+// The practice set contrasts three requests against one practice incident that ran from 27 hours ago for 45 minutes:
+// one filed while it was open that names the vendor, one that names the vendor but came in 26 hours after it ended
+// (outside the 24 hours window, unlikely in the 3 days window), and one with no vendor involved.
+const PRACTICE_STARTED_MIN_AGO = 27 * 60;
+const LATE_HOURS = 26;
+const FICTIONAL_NOTE = 'This request is part of a fictional Upstream sample.';
+
 export function buildFictionalSample(now = Date.now()) {
-  const startedAt = isoSeconds(now - 60 * 60000);
-  const at = addMinutes(startedAt, 15);
+  const startedAt = isoSeconds(now - PRACTICE_STARTED_MIN_AGO * 60000);
+  const during = addMinutes(startedAt, 15);
   const { resolvedAt } = exampleIncident(startedAt);
   return {
     startedAt,
@@ -71,13 +79,21 @@ export function buildFictionalSample(now = Date.now()) {
     items: [
       {
         summary: '[Fictional sample] Example File Service sync failures',
-        description: 'Several people cannot sync their files. This request is part of a fictional Upstream sample.',
-        at,
+        description: `Several people cannot sync their files. ${FICTIONAL_NOTE}`,
+        at: during,
+        shows: 'names the vendor and came in 15 minutes into the practice incident',
+      },
+      {
+        summary: '[Fictional sample] Example File Service upload refused for one person',
+        description: `One person gets an upload refused a day after the practice incident ended. ${FICTIONAL_NOTE}`,
+        at: addMinutes(resolvedAt, LATE_HOURS * 60),
+        shows: `names the vendor but came in ${LATE_HOURS} hours after the practice incident ended: nothing in the 24 hours window, unlikely in the 3 days window`,
       },
       {
         summary: '[Fictional sample] New starter needs a laptop',
-        description: 'A new starter needs a laptop and accounts. This request is part of a fictional Upstream sample.',
-        at,
+        description: `A new starter needs a laptop and accounts. ${FICTIONAL_NOTE}`,
+        at: during,
+        shows: 'came in during the practice incident and names no vendor',
       },
     ],
   };

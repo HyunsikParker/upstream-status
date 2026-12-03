@@ -260,17 +260,24 @@ test('first-load practice requests can rank and link without writing fake vendor
   const load = await app.handler.loadSample(resolverContext());
   assert.equal(load.ok, true);
   assert.equal(load.fictional, true);
-  assert.deepEqual(load.keys, ['TEST-2', 'TEST-3']);
+  assert.deepEqual(load.keys, ['TEST-2', 'TEST-3', 'TEST-4']);
+  assert.equal(load.shows.length, 3);
   assert.deepEqual(load.based, []);
   assert.deepEqual(log.writes, []);
 
-  const [related, unrelated] = load.keys;
+  const [related, late, unrelated] = load.keys;
   const first = await app.handler.getPanel(resolverContext(related));
   const second = await app.handler.getPanel(resolverContext(unrelated));
   assert.match(issues.get('TEST-1').fields.summary, /^\[Fictional sample\]/);
   assert.equal(first.refreshing, false);
   assert.deepEqual(first.incidents.map((i) => i.band), ['likely']);
   assert.deepEqual(second.incidents.map((i) => i.band), ['unlikely']);
+  // Same vendor, a day after the practice incident ended: outside the 24 hours window, unlikely in the 3 days window.
+  assert.deepEqual((await app.handler.getPanel(resolverContext(late))).incidents, []);
+  const wide = await app.handler.getPanel({ ...resolverContext(late), payload: { hours: 72 } });
+  assert.deepEqual(wide.incidents.map((i) => [i.band, i.open]), [['unlikely', false]]);
+  assert.ok(wide.incidents[0].why.includes('The request mentions Example File Service'));
+  assert.ok([...issues.values()].every((issue) => issue.fields.summary.startsWith('[Fictional sample] ')));
   const { vendor, id, url } = first.incidents[0];
   assert.equal(url, 'https://example.test/browse/TEST-1');
   assert.equal((await app.handler.link({ ...resolverContext(related), payload: { vendor, id } })).ok, true);
@@ -304,7 +311,7 @@ test('an empty warm cache or a failed cache read still loads practice requests',
       const load = await app.handler.loadSample(resolverContext());
       assert.equal(load.ok, true);
       assert.equal(load.fictional, true);
-      assert.equal(load.keys.length, 2);
+      assert.equal(load.keys.length, 3);
     });
   }
 });

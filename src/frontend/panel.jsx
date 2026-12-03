@@ -111,7 +111,7 @@ function App() {
         <EmptyState header="No incident around this time" description={req.example ? 'The practice incident is outside this window.' : `None of the followed vendors (${data.vendors.join(', ')}) reported an incident or maintenance in that window.`} />
       ) : (
         <Stack space="space.100">
-          {shown.length > 0 ? <Incidents rows={shown} linked={data.linked} busy={busy} onLink={link} timeZone={timeZone} /> : <Text>No incident names a vendor or a component this request mentions.</Text>}
+          {shown.length > 0 ? <Incidents rows={shown} linked={data.linked} busy={busy} onLink={link} timeZone={timeZone} /> : <Text>None of these incidents is likely or possibly related to this request.</Text>}
           {unlikely.length > 0 && <Inline><Button appearance="subtle" onClick={() => setShowUnlikely(!showUnlikely)}>{showUnlikely ? 'Hide unlikely ones' : `Show ${unlikely.length} unlikely one${unlikely.length === 1 ? '' : 's'}`}</Button></Inline>}
         </Stack>
       )}

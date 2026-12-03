@@ -124,7 +124,7 @@ resolver.define('loadSample', async ({ context }) => {
   const fictional = items.length ? null : buildFictionalSample();
   try {
     const keys = await seedSample(request, projectKey, fictional?.items || items, PROPERTY, fictional);
-    return { ok: true, keys, label: SAMPLE_LABEL, fictional: !!fictional, based: items.filter((i) => i.incident).map((i) => i.incident) };
+    return { ok: true, keys, label: SAMPLE_LABEL, fictional: !!fictional, shows: fictional ? fictional.items.map((i) => i.shows) : [], based: items.filter((i) => i.incident).map((i) => i.incident) };
   } catch (e) {
     return { ok: false, error: e.message };
   }

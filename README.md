@@ -25,8 +25,9 @@ Built on Atlassian Forge for Codegeist 2026.
   Atlassian MCP server. [`skills/upstream/SKILL.md`](skills/upstream/SKILL.md) tells a third-party agent how to use
   them.
 - **Load sample requests** uses eligible cached incidents from the last two weeks. When none are available, it creates
-  two clearly labelled fictional requests and a practice incident report in Jira. Each practice request compares against
-  that report alone. The sample never sends fictional incidents to the vendor cache or the Teamwork Graph connector.
+  three clearly labelled fictional requests and a practice incident report in Jira: one request that names the practice
+  vendor while its incident was open, one that names it a day after the incident ended, and one with no vendor involved.
+  Each practice request compares against that report alone. The sample never sends fictional incidents to the vendor cache or the Teamwork Graph connector.
 
 ## Screenshots
 

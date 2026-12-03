@@ -82,13 +82,19 @@ function Sample() {
   return (
     <Stack space="space.100">
       <Heading size="small">Sample requests</Heading>
-      <Text>Practice ranking and linking in this project. When a recent vendor incident is cached, the sample uses it. Otherwise it creates two fictional requests and a practice incident report.</Text>
+      <Text>Practice ranking and linking in this project. When a recent vendor incident is cached, the sample uses it. Otherwise it creates three contrasting fictional requests and a practice incident report.</Text>
       <Inline><Button isDisabled={state?.busy || state?.ok} onClick={load}>{state?.busy ? 'Creating requests…' : 'Load sample requests'}</Button></Inline>
       {state?.ok && <SectionMessage appearance="success">
-        <Text>{state.fictional ? 'Fictional requests and a practice report were created.' : `Requests based on ${state.based.join('; ')} were created.`}</Text>
-        <Inline space="space.100" shouldWrap>
-          {state.keys.map((key) => <Link key={key} href={`/browse/${key}`}>{key}</Link>)}
-        </Inline>
+        <Text>{state.fictional ? `${state.keys.length} fictional requests and a practice report were created. Open each one to compare its Vendor incidents panel:` : `Requests based on ${state.based.join('; ')} were created.`}</Text>
+        {state.fictional ? (
+          <Stack space="space.050">
+            {state.keys.map((key, n) => <Inline key={key} space="space.100" shouldWrap><Link href={`/browse/${key}`}>{key}</Link><Text>{state.shows?.[n] || ''}</Text></Inline>)}
+          </Stack>
+        ) : (
+          <Inline space="space.100" shouldWrap>
+            {state.keys.map((key) => <Link key={key} href={`/browse/${key}`}>{key}</Link>)}
+          </Inline>
+        )}
       </SectionMessage>}
       {state && state.ok === false && <SectionMessage appearance="error"><Text>{state.error}</Text></SectionMessage>}
     </Stack>
