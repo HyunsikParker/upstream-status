@@ -47,5 +47,6 @@ export async function getLastSync() {
   const list = Object.values(vendors);
   if (!old && list.length === 0) return null;
   const at = [old?.at, ...list.map((v) => v.at)].filter(Boolean).sort().pop() || null;
-  return { vendors, at, accepted: list.reduce((n, v) => n + (v.accepted || 0), 0) };
+  // No grand total: adding the initial load to later updates would count the same documents again (core/graphstatus.js).
+  return { vendors, at };
 }

@@ -109,7 +109,7 @@ function App() {
     }
     return undefined;
   }, [data]);
-  const s = data?.lastSync;
+  const g = data?.graph;
   return (
     <Stack space="space.250">
       {error && <SectionMessage appearance="error" title="Vendor status unavailable"><Text>{error}</Text></SectionMessage>}
@@ -121,7 +121,19 @@ function App() {
         <Stack space="space.100">
           <Heading size="small">Teamwork Graph</Heading>
           {data.connected ? (
-            <Text>{s ? `Connected. Last update ${when(s.at, data.timeZone)}; ${s.accepted} vendor incidents were sent to the Teamwork Graph, where Rovo Search and Chat can find them.` : 'Connected; vendor incidents are sent as soon as the status pages are read.'}</Text>
+            <Stack space="space.050">
+              <Text>{`Connected (${g.connections} connection${g.connections === 1 ? '' : 's'}).`}</Text>
+              {g.latestUpdateAt ? (
+                <Text>{`Latest update ${when(g.latestUpdateAt, data.timeZone)}. In the latest update for each of ${g.vendorsUpdated} vendor${g.vendorsUpdated === 1 ? '' : 's'}, the Teamwork Graph accepted ${g.latest.accepted} of ${g.latest.documents} documents${g.latest.rejected ? ` and rejected ${g.latest.rejected}` : ''}.`}</Text>
+              ) : <Text>No update sent yet; documents go out when the status pages are next read.</Text>}
+              {g.initialLoad && <Text size="small">{`When the connection was made, the Graph accepted ${g.initialLoad.accepted} of ${g.initialLoad.documents} documents${g.initialLoad.at ? ` (${when(g.initialLoad.at, data.timeZone)})` : ''}. That load is not added to the counts above.`}</Text>}
+              {g.rejections.length > 0 && (
+                <SectionMessage appearance="warning" title="Some documents were rejected">
+                  {g.rejections.map((r) => <Text key={r.vendor}>{`${r.vendor}: ${r.rejected} rejected${r.errors.length ? ` (${r.errors.join('; ')})` : ''}`}</Text>)}
+                </SectionMessage>
+              )}
+              <Text size="small">Accepted documents can appear in Rovo Search and Chat once Atlassian has indexed them. These counts say what the Graph accepted, not how many documents Rovo can find right now.</Text>
+            </Stack>
           ) : (
             <Text>Not connected. A site admin can connect "Upstream vendor status" in Atlassian Administration: Apps, your site, Connected apps, Upstream, Connections. Each vendor incident then becomes a document that Rovo Search and Chat can find.</Text>
           )}

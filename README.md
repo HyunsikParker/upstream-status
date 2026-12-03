@@ -17,7 +17,9 @@ Built on Atlassian Forge for Codegeist 2026.
   under way or starting within a day. Jira administrators choose the vendors there.
 - **Teamwork Graph connector**: when a site admin connects "Upstream vendor status", each vendor incident becomes a
   document in the Teamwork Graph, with the vendor's updates as its text. Documents are among the object types that
-  Rovo Search and Chat use.
+  Rovo Search and Chat use. The Vendor status page shows the connection, what the Graph accepted and rejected in each
+  vendor's latest update, and the initial load on its own line; accepted documents appear in Rovo Search only after
+  indexing, so these counts are not a count of searchable documents.
 - **Rovo agent "Upstream"** with three actions, `vendor-incidents-around`, `vendor-status-now` and
   `link-vendor-incident` (Rovo asks for confirmation before it adds a link), which the app also exposes as tools on the
   Atlassian MCP server. [`skills/upstream/SKILL.md`](skills/upstream/SKILL.md) tells a third-party agent how to use
@@ -70,7 +72,8 @@ overlaps in time is a lead, not proof.
 
 - `src/core/`: plain JavaScript, no network: `vendors.js` (built-in vendors, custom pages), `statuspage.js` (API
   responses in one shape), `match.js` (ranking and reasons), `graphdoc.js` (Teamwork Graph documents), `slim.js`
-  (what the cache keeps), `sample.js` (sample requests), `time.js`, `text.js`.
+  (what the cache keeps), `sample.js` (sample requests), `graphstatus.js` (what the status page says about the Graph),
+  `time.js`, `text.js`.
 - `src/statuspage-api.js` (reads), `src/cache.js` (Forge storage and the refresh queue), `src/sync.js` (Teamwork Graph
   `setObjects`), `src/jira.js` (Jira REST as the current user), `src/index.js` (resolvers, connector handlers, queue
   consumer, Rovo actions).

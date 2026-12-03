@@ -195,7 +195,7 @@ test('refresh events carry the Teamwork Graph connections, read once', async () 
   assert.equal(log.reads.filter(([k]) => k === 'connections').length, 1);
 });
 
-test('graph totals: one small key per vendor, summed together with the old single record', async () => {
+test('graph totals: one small key per vendor, read together with the old single record; the initial load is kept apart', async () => {
   reset();
   store.set('lastSync', JSON.stringify({ vendors: { initial: { at: '2026-10-28T12:00:00.000Z', accepted: 100, documents: 100, rejected: [] }, github: { at: '2026-11-16T16:00:00.000Z', accepted: 30, documents: 30, rejected: [] } }, at: '2026-11-16T16:00:00.000Z', accepted: 130 }));
   const { recordSync } = await import('../src/sync.js');
@@ -204,7 +204,12 @@ test('graph totals: one small key per vendor, summed together with the old singl
   await recordSync('zoom', { accepted: 51, documents: 51, rejected: [] });
   assert.deepEqual(log.reads, []);
   const last = await settings.getLastSync();
-  assert.equal(last.accepted, 100 + 36 + 51);
+  assert.equal(last.accepted, undefined, 'no grand total that adds the initial load to later updates');
+  const { graphSummary } = await import('../src/core/graphstatus.js');
+  const g = graphSummary([{ id: 'c1', days: 14 }], last);
+  assert.deepEqual(g.latest, { documents: 36 + 51, accepted: 36 + 51, rejected: 0 });
+  assert.equal(g.initialLoad.accepted, 100);
+  assert.equal(g.vendorsUpdated, 2);
   assert.equal(last.at, last.vendors.zoom.at);
   assert.deepEqual(Object.keys(last.vendors).sort(), ['github', 'initial', 'zoom']);
   reset();

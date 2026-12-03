@@ -10,6 +10,7 @@ import { readMeta, readVendors, requestRefresh, storeVendor, storeVendorError } 
 import { slimVendor } from './core/slim.js';
 import { getConnections, getLastSync, getSettings, saveSettings, setConnection } from './settings.js';
 import { daysOf, pushToGraph, recordSync } from './sync.js';
+import { graphSummary } from './core/graphstatus.js';
 import { getIssue, isSiteAdmin, linkIncident, myTimeZone, remoteLinks, request, setProperty, siteUrl, PROPERTY } from './jira.js';
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -93,7 +94,7 @@ resolver.define('getBoard', async () => {
   const vendors = followed(settings);
   const [c, admin, connections, lastSync, timeZone] = await Promise.all([cached(vendors, 'board'), isSiteAdmin().catch(() => false), getConnections(), getLastSync(), myTimeZone()]);
   return {
-    states: c.states, oldest: c.oldest, refreshing: c.refreshing, missing: c.missing, admin, connected: connections.length > 0, lastSync, timeZone,
+    states: c.states, oldest: c.oldest, refreshing: c.refreshing, missing: c.missing, admin, connected: connections.length > 0, graph: graphSummary(connections, lastSync), timeZone,
     choices: allVendors(settings).map((v) => ({ key: v.key, name: v.name, custom: !!v.custom })),
     followedKeys: settings?.keys?.length ? settings.keys : DEFAULT_VENDORS,
     custom: settings?.custom || [],
@@ -141,7 +142,7 @@ export async function onConnectionChange(event) {
     const { incidents } = await cached(vendors, 'connection');
     const r = await pushToGraph(incidents, { id: event.connectionId, days });
     await recordSync('initial', r);
-    return { success: true, message: `Connected: ${r.accepted} vendor incidents from ${vendors.length} status pages.` };
+    return { success: true, message: `Connected. The Teamwork Graph accepted ${r.accepted} of ${r.documents} vendor incident documents from ${vendors.length} status pages${r.rejectedCount ? ` and rejected ${r.rejectedCount}` : ''}; they can appear in Rovo Search after indexing.` };
   } catch (e) {
     return { success: false, message: String(e.message || e).slice(0, 200) };
   }

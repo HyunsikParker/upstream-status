@@ -9,7 +9,7 @@ export const daysOf = (value) => (Number.isFinite(Number(value)) && Number(value
 // `known` is the connection list that came with a refresh event; without it the list is read from storage.
 export async function pushToGraph(incidents, only, known) {
   const connections = only ? [only] : known || (await getConnections());
-  if (connections.length === 0 || incidents.length === 0) return { connections: connections.length, documents: 0, accepted: 0, rejected: [] };
+  if (connections.length === 0 || incidents.length === 0) return { connections: connections.length, documents: 0, accepted: 0, rejected: [], rejectedCount: 0 };
   let accepted = 0;
   let documents = 0;
   const rejected = [];
@@ -24,12 +24,14 @@ export async function pushToGraph(incidents, only, known) {
       if (!res.success && res.error) rejected.push({ error: String(res.error).slice(0, 1500) });
     }
   }
-  return { connections: connections.length, documents, accepted, rejected: rejected.slice(0, 5) };
+  // `rejectedCount` keeps the full count; only the first five reasons are stored.
+  return { connections: connections.length, documents, accepted, rejected: rejected.slice(0, 5), rejectedCount: rejected.length };
 }
 
-// Running totals per vendor, so the Vendor status page can say what the graph holds.
+// The latest Teamwork Graph update per vendor (and the initial load), so the Vendor status page can say what the
+// Graph accepted and rejected. Each entry replaces the vendor's previous one; nothing is added up over time.
 export async function recordSync(vendorKey, result) {
-  const entry = { at: new Date().toISOString(), accepted: result.accepted, documents: result.documents, rejected: result.rejected };
+  const entry = { at: new Date().toISOString(), accepted: result.accepted, documents: result.documents, rejected: result.rejected, rejectedCount: result.rejectedCount ?? result.rejected.length };
   await setVendorSync(vendorKey, entry);
   if (result.rejected.length) console.log('graph rejected', vendorKey, JSON.stringify(result.rejected));
   return entry;
